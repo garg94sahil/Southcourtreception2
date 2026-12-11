@@ -62,20 +62,35 @@ var __spreadValues = (a, b) => {
   }
   const QUERY = new URLSearchParams(location.search);
   const tickerOf = M.scenes.filter((s) => s.ticker).map((s) => s.ticker)[0];
-  let markets = null;
+  let markets = null, asked = 0;
   const goodMarkets = (d) => !!(d && d.items && d.items.length) && d.items.every((i) => i && typeof i.id === "string" && typeof i.name === "string" && typeof i.value === "number" && isFinite(i.value) && typeof i.change_pct === "number" && isFinite(i.change_pct) && typeof i.t === "number");
-  const refreshMarkets = async () => {
-    try {
-      const r = await Promise.race([fetch(tickerOf.url, { cache: "no-store" }), sleep(8e3).then(() => null)]);
-      if (!r || !r.ok) return;
-      const d = await r.json();
-      if (goodMarkets(d)) markets = d;
-    } catch (e) {
-    }
+  const takeMarkets = (d) => {
+    if (!goodMarkets(d)) return false;
+    if (!markets || (Date.parse(d.fetched) || 0) >= (Date.parse(markets.fetched) || 0)) markets = d;
+    return true;
+  };
+  const rawParts = tickerOf && /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/.exec(tickerOf.url);
+  const API_URL = rawParts ? "https://api.github.com/repos/" + rawParts[1] + "/" + rawParts[2] + "/contents/" + rawParts[4] + "?ref=" + rawParts[3] : null;
+  const fromApi = (d) => d && d.content ? JSON.parse(decodeURIComponent(escape(atob(d.content.replace(/\s/g, ""))))) : null;
+  const askMarkets = (url, unwrap) => fetch(url, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => takeMarkets(unwrap && d ? unwrap(d) : d)).catch(() => false);
+  const refreshMarkets = () => {
+    if (asked && Date.now() - asked < 3 * 6e4) return;
+    asked = Date.now();
+    let got = false;
+    askMarkets(tickerOf.url).then((ok) => {
+      got = got || ok;
+      asked = 0;
+    });
+    if (API_URL) sleep(8e3).then(() => {
+      if (!got) askMarkets(API_URL, fromApi).then((ok) => {
+        got = got || ok;
+      });
+    });
   };
   if (tickerOf) {
     refreshMarkets();
     setInterval(refreshMarkets, 5 * 6e4);
+    const untilFirst = setInterval(() => markets ? clearInterval(untilFirst) : refreshMarkets(), 2 * 6e4);
   }
   let pass = 0;
   function withMarkets(s) {
