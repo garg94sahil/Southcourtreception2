@@ -45,14 +45,15 @@ INSTRUMENTS = [
     {"id": "niftybank", "name": "NIFTY BANK",       "symbol": "^NSEBANK",          "kind": "index",     "decimals": 2},
     {"id": "midcap150", "name": "NIFTY MIDCAP 150", "symbol": "NIFTYMIDCAP150.NS", "kind": "index",     "decimals": 2},
     {"id": "usdinr",    "name": "USD/INR",          "symbol": "INR=X",             "kind": "fx",        "decimals": 2},
-    {"id": "gold",      "name": "GOLD (US$/OZ)",    "symbol": "GC=F",              "kind": "commodity", "decimals": 1},  # COMEX front month
+    {"id": "gold",      "name": "GOLD (US$/OZ)",    "symbol": "GC=F",              "kind": "commodity", "decimals": 1,  # COMEX front month
+     "session_shift_h": 6},  # its trading day starts at 18:00 New York time (see quote())
 ]
 
 MAX_MOVE = 15.0          # % in a day; anything bigger is a data error, not a market
 MAX_AGE = dt.timedelta(days=7)
 
 
-def quote(sym, tries=3):
+def quote(sym, shift_h=0, tries=3):
     url = CHART.format(sym=urllib.parse.quote(sym))
     last = None
     for k in range(tries):
@@ -63,8 +64,13 @@ def quote(sym, tries=3):
             meta = res["meta"]
             price, t, off = float(meta["regularMarketPrice"]), int(meta["regularMarketTime"]), int(meta.get("gmtoffset") or 0)
             # The previous close: the last daily close dated before the trading day of the latest
-            # price, both in the exchange's own time zone (so holidays and weekends are skipped)
-            day = lambda ts: dt.datetime.fromtimestamp(ts + off, dt.timezone.utc).date()
+            # price, both in the exchange's own time zone (so holidays and weekends are skipped).
+            # shift_h moves the day boundary to where the trading day starts. COMEX gold trades from
+            # 18:00 New York time for the next day, but Yahoo dates those prices by the calendar day,
+            # next to that day's completed bar: on 2026-12-11 at 08:42 IST gold showed -3.59% (against
+            # Wednesday's close) for a -2.11% session. It hit every fetch from 18:00 to midnight New
+            # York time, about 04:30-10:30 IST in winter.
+            day = lambda ts: dt.datetime.fromtimestamp(ts + off + shift_h * 3600, dt.timezone.utc).date()
             today = day(t)
             prev = [c for ts, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]) if c is not None and day(ts) < today]
             if not prev:
@@ -81,7 +87,7 @@ def fetch():
     items, problems = [], []
     for ins in INSTRUMENTS:
         try:
-            value, prev, t = quote(ins["symbol"])
+            value, prev, t = quote(ins["symbol"], ins.get("session_shift_h", 0))
         except Exception as e:
             problems.append(str(e))
             continue

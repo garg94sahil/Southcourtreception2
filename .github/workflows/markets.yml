@@ -4,8 +4,10 @@
 # here (.github/workflows/markets.yml) and the fetcher to .github/scripts/fetch_markets.py. Do not
 # edit either copy in this repo; edit the project and publish again.
 #
-# Every 10 minutes on weekdays, 08:30-16:20 IST (03:00-10:50 UTC), which covers NSE/BSE hours and the
-# close. It fetches six levels (tools/fetch_markets.py, standard library only) and force-pushes them
+# Started every 10 minutes on weekdays: by an outside scheduler calling workflow_dispatch (cron-job.org,
+# see workflows/update_reception_film.md), because GitHub's own schedule below fired only twice in the
+# first two days (2026-11-26/27), hours late. The schedule stays as a backup: 08:30-16:20 IST
+# (03:00-10:50 UTC), which covers NSE/BSE hours and the close. It fetches six levels (tools/fetch_markets.py, standard library only) and force-pushes them
 # as one commit holding only markets.json to branch `live-data`. History never grows; master,
 # film-files and the Pages build are untouched. The TV reads
 #   https://raw.githubusercontent.com/garg94sahil/southcourt/live-data/markets.json
